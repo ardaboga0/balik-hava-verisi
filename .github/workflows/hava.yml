@@ -1,8 +1,9 @@
-# Hava dosyasını günde dört kez yeniler. ECMWF hesabı 00, 06, 12 ve 18 UTC'de başlar, yaklaşık 6,5 saat sonra hazır olur.
+# ECMWF hesabı 00, 06, 12 ve 18 UTC'de başlar, yaklaşık 6,5 saat sonra hazır olur, yani veri günde dört kez yenilenir.
+# GitHub zamanlı işleri saatlerce geciktirebildiği için üç saatte bir bakılır, yeni hesap yoksa iş hemen biter.
 name: Hava verisi
 on:
   schedule:
-    - cron: "10 1,7,13,19 * * *"
+    - cron: "37 */3 * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -13,12 +14,23 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+      - id: bak
+        run: |
+          yeni=$(curl -sf --retry 3 https://openmeteo.s3.amazonaws.com/data/ecmwf_ifs/static/meta.json | jq .last_run_initialisation_time)
+          eski=$(jq '.[0].kosu' veri.json)
+          echo "yeni=$yeni eski=$eski"
+          if [ "$yeni" = "$eski" ]; then echo "gerek=hayir" >> "$GITHUB_OUTPUT"; else echo "gerek=evet" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-python@v6
+        if: steps.bak.outputs.gerek == 'evet'
         with: { python-version: "3.12", cache: pip }
-      - run: pip install -r requirements.txt
-      - run: python cek.py yeni.json || (sleep 60 && python cek.py yeni.json)
-      - run: python denetle.py yeni.json veri.json
-      - run: |
+      - if: steps.bak.outputs.gerek == 'evet'
+        run: pip install -r requirements.txt
+      - if: steps.bak.outputs.gerek == 'evet'
+        run: python cek.py yeni.json || (sleep 60 && python cek.py yeni.json)
+      - if: steps.bak.outputs.gerek == 'evet'
+        run: python denetle.py yeni.json veri.json
+      - if: steps.bak.outputs.gerek == 'evet'
+        run: |
           mv yeni.json veri.json
           git config user.name "hava"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
